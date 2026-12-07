@@ -127,6 +127,7 @@ Released as 0.10.0: the simplicity audit (D-080) changed the client's response c
 - [x] permessage-deflate on compress-lib, back in 1.0: compress-lib 0.5.0 is on crates.io before 0.9 (D-056). Behind a non-default `deflate` feature on `compress_lib::message` (D-057); the decompressed size bounded by `max_message` (1009); the Autobahn 12.x and 13.x cases strict in CI; the `deflate_message` fuzz target. Its 72-hour run is part of the 0.9 fuzzing below.
 - [x] The end-to-end benchmark's payloads above 1 KiB once net-io 0.6.1 reuses output buffers (D-044): 64 KiB rows in 0.8. The 24-hour socket soak is the 0.9 soak above.
 - [x] Fresh security review of the whole crate, permessage-deflate included: findings fixed in 0.9 (D-061 to D-065, D-067), recorded in `docs/SECURITY.md`.
+- [x] `Connection::feed_all` (0.10.1): a whole read handed over, none of it lost to a dropped count (D-084).
 - [x] `docs/STABILITY-1.0.md` draft as the 1.0 readiness note: what is done, what is open, the go/no-go list.
 - [ ] Release candidates with no API change for two weeks before 1.0.
 

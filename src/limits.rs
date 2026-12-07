@@ -210,8 +210,10 @@ impl Limits {
 
     /// Sets the input buffer capacity, clamped to 256 bytes to 1 MiB: how
     /// much input one [`feed`](crate::Connection::feed) or
-    /// [`read_buf`](crate::Connection::read_buf) takes at most. Smaller
-    /// means less memory per connection and more calls per message.
+    /// [`read_buf`](crate::Connection::read_buf) takes at most
+    /// ([`feed_all`](crate::Connection::feed_all) holds a larger read until
+    /// it is read). Smaller means less memory per connection and more calls
+    /// per message.
     ///
     /// # Examples
     ///

@@ -52,7 +52,11 @@ fuzz_target!(|data: &[u8]| {
             6 => conn.close(CloseCode::new(u16::from(op) * 37 + 990), "bye"),
             7 => conn.send_prepared(&prepared),
             8 => {
-                let _ = conn.feed(arg);
+                if op & 0x80 != 0 {
+                    conn.feed_all(arg);
+                } else {
+                    let _ = conn.feed(arg);
+                }
                 conn.poll().map(|_| ())
             }
             9 => {

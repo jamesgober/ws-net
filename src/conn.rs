@@ -213,6 +213,24 @@ struct Reader {
 
 impl Reader {
     fn spare(&mut self, cap: usize) -> &mut [u8] {
+        if self.input.len() > cap {
+            // Grown by `feed_all`: back to the input buffer once what is
+            // unread fits it, and no more input until then.
+            let unread = self.filled - self.pos;
+            if unread > cap {
+                return &mut [];
+            }
+            // budget: input_buffer
+            let mut fresh = Vec::with_capacity(cap);
+            fresh.extend_from_slice(self.input.get(self.pos..self.filled).unwrap_or(&[]));
+            // budget: input_buffer: within the capacity just allocated
+            fresh.resize(cap, 0);
+            wipe_vec(&mut self.input);
+            self.input = fresh;
+            self.filled = unread;
+            self.pos = 0;
+            self.lent = None;
+        }
         if self.filled == self.input.len() {
             let len = self.input.len();
             // Compacting copies the unread bytes, so it waits until half
@@ -236,6 +254,24 @@ impl Reader {
         }
         let filled = self.filled;
         self.input.get_mut(filled..).unwrap_or(&mut [])
+    }
+
+    /// Moves the unread input and then `rest` into a buffer that holds
+    /// exactly them, past the input buffer's size (`feed_all`).
+    fn hold(&mut self, rest: &[u8]) {
+        let unread = self.input.get(self.pos..self.filled).unwrap_or(&[]);
+        let size = unread.len().saturating_add(rest.len());
+        // budget: caller: the slice passed to `feed_all`, held until read
+        let mut fresh = Vec::with_capacity(size);
+        fresh.extend_from_slice(unread);
+        fresh.extend_from_slice(rest);
+        wipe_vec(&mut self.input);
+        self.input = fresh;
+        self.filled = size;
+        self.pos = 0;
+        self.lent = None;
+        self.arrived = true;
+        self.bytes_in = self.bytes_in.saturating_add(rest.len() as u64);
     }
 
     /// Appends the unmasked bytes of a text message, validating each byte
@@ -1094,7 +1130,8 @@ impl Connection {
     /// Copies as much of `bytes` into the input buffer as fits (at most
     /// [`Limits::input_buffer`] bytes are buffered) and returns how many
     /// were taken. Poll, then feed the rest: bytes past the count are not
-    /// buffered, and dropping them loses them.
+    /// buffered, and dropping them loses them. To hand over a whole slice
+    /// at once, use [`feed_all`](Self::feed_all).
     ///
     /// # Examples
     ///
@@ -1153,6 +1190,51 @@ impl Connection {
             self.reader.lent = None;
         }
         taken
+    }
+
+    /// Takes all of `bytes`, however many: the simple way to hand over a
+    /// read. What does not fit the input buffer is held in a buffer grown
+    /// to fit it, which goes back to [`Limits::input_buffer`] once it is
+    /// read. Poll until [`Event::NeedInput`] before the next read.
+    ///
+    /// The growth is what the caller hands over, never what the peer
+    /// claims; for a hard bound on input memory, read at most
+    /// `input_buffer` bytes per read, or use [`feed`](Self::feed), which
+    /// takes only what fits. Once a Close was received or the connection
+    /// failed, nothing more is read, and the bytes are dropped.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ws_net::{Connection, Event};
+    ///
+    /// // Two masked messages in one 70 KiB read: more than the input
+    /// // buffer (64 KiB).
+    /// let mut read = vec![0x82, 0xFF, 0, 0, 0, 0, 0, 1, 0x18, 0, 0, 0, 0, 0];
+    /// read.resize(read.len() + 70 * 1024, 7); // 70 KiB of payload
+    /// read.extend_from_slice(&[0x81, 0x82, 0, 0, 0, 0, b'h', b'i']);
+    ///
+    /// let mut conn = Connection::server();
+    /// conn.feed_all(&read);
+    /// let mut messages = 0;
+    /// loop {
+    ///     match conn.poll()? {
+    ///         Event::Text(_) | Event::Binary(_) => messages += 1,
+    ///         Event::NeedInput => break,
+    ///         _ => {}
+    ///     }
+    /// }
+    /// assert_eq!(messages, 2);
+    /// # Ok::<(), ws_net::WsError>(())
+    /// ```
+    pub fn feed_all(&mut self, bytes: &[u8]) {
+        if self.writer.failed || self.reader.received_close {
+            return;
+        }
+        let taken = self.feed(bytes);
+        if let Some(rest) = bytes.get(taken..).filter(|r| !r.is_empty()) {
+            self.reader.hold(rest);
+        }
     }
 
     /// Spare space at the end of the input buffer, for reading from a

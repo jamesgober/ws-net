@@ -13,6 +13,27 @@
 
 ---
 
+## [0.10.1] - 2026-12-08
+
+### Added
+
+- `Connection::feed_all`: takes a whole read, however large. What does
+  not fit the input buffer is held in a buffer grown to fit it, which goes
+  back to the input buffer's size once read. `feed` takes only what fits
+  and returns the count, and a caller that drops the count loses the rest
+  of the read; with a read larger than the input buffer that desyncs the
+  parser. `feed_all` is the simple way to hand over bytes; `feed` stays
+  for callers that want a hard bound on input memory.
+
+### Changed
+
+- `accept` and `Acceptor::accept` give the connection every byte after
+  the head (`feed_all`), so `Accepted::consumed` is always the whole
+  buffer. A large leftover was only partly taken before.
+- The docs' loops use `feed_all` for bytes already in hand.
+
+---
+
 ## [0.10.0] - 2026-11-18
 
 The last polish before release candidates. One breaking change: a
@@ -598,7 +619,8 @@ Initial scaffold and repository bootstrap. No domain logic yet: this release est
 - `.github/workflows/ci.yml` CI matrix; `deny.toml`, `clippy.toml`, `rustfmt.toml`.
 - `dev/DIRECTIVES.md` and `dev/ROADMAP.md` (committed engineering standards + plan).
 
-[Unreleased]: https://github.com/jamesgober/ws-net/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/jamesgober/ws-net/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/jamesgober/ws-net/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/jamesgober/ws-net/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jamesgober/ws-net/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/jamesgober/ws-net/compare/v0.7.0...v0.8.0

@@ -25,9 +25,9 @@ loop with a different owner of the bytes.
 Whatever reads the socket runs this loop for each connection:
 
 1. Read into [`read_buf`](API.md#input) and [`commit`](API.md#input) the
-   count (no copy), or [`feed`](API.md#input) bytes you already hold. A
-   connection takes at most its input buffer (64 KiB by default) per call:
-   feed a large leftover in a loop with polls between.
+   count (no copy), or [`feed_all`](API.md#input) bytes you already hold,
+   however many. ([`feed`](API.md#input) takes at most the input buffer,
+   64 KiB by default, per call, and returns how many it took.)
 2. Call [`on_time(now)`](API.md#the-10-api-design-lock) with your monotonic
    milliseconds, if keepalive is configured.
 3. [`poll`](API.md#connectionpoll) until `NeedInput`; hand each message to
@@ -240,7 +240,7 @@ ways, and this close order, checked step by step. CI runs it on Linux.
 
 | Buffer | Bound | Released |
 |---|---|---|
-| input | `Limits::input_buffer` (64 KiB default; 256 B to 1 MiB) | `release_memory` (kept between reads otherwise) |
+| input | `Limits::input_buffer` (64 KiB default; 256 B to 1 MiB); a read given to `feed_all` that does not fit is held until read, then the buffer goes back to `input_buffer` | `release_memory` (kept between reads otherwise) |
 | reassembly | the message received so far, never above `max_message`; grows as bytes arrive (at most eight times what arrived, or the input buffer), and while it regrows also holds the old buffer, at most half the budget, until it is copied and zeroed | after delivery when larger than `retain`; `release_memory` |
 | output | `max_output` + 262 bytes for automatic Pong and Close plus 64 KiB of written prefix before compaction; while it regrows, also the old buffer (at most half of that) until it is copied and zeroed | when drained and larger than `retain`; `release_memory` |
 | compression (feature `deflate`) | compressor about 330 KiB at 15 bits (about 30 KiB at 9), decompressor about 12 KiB plus the window with client takeover | `release_memory` for each one without takeover; `wipe` |

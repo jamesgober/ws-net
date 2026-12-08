@@ -717,10 +717,8 @@ pub fn write_refusal(
 }
 
 /// An accepted connection: write [`response`](Self::response) to the
-/// transport, then drive [`connection`](Self::connection). The input bytes
-/// up to [`consumed`](Self::consumed) were the head and frames already fed
-/// to the connection; feed the rest yourself (a connection takes at most
-/// its input buffer per call).
+/// transport, then drive [`connection`](Self::connection), which holds
+/// every byte that followed the head.
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct Accepted {
@@ -728,7 +726,9 @@ pub struct Accepted {
     pub response: Vec<u8>,
     /// The server end, holding the frames that followed the head.
     pub connection: Connection,
-    /// Input bytes used: the head, plus the frames fed to `connection`.
+    /// Input bytes used: all of them, the head and the frames after it
+    /// (given to `connection` with
+    /// [`feed_all`](crate::Connection::feed_all)).
     pub consumed: usize,
     /// The request, for routing on its target.
     pub handshake: ServerHandshake,
@@ -859,11 +859,11 @@ impl Acceptor {
         let mut response = Vec::with_capacity(160);
         let mut connection = handshake.accept(&self.policy, &mut response)?;
         let rest = bytes.get(head_len..).unwrap_or(&[]);
-        let fed = connection.feed(rest);
+        connection.feed_all(rest);
         Ok(Some(Accepted {
             response,
             connection,
-            consumed: head_len + fed,
+            consumed: head_len + rest.len(),
             handshake,
         }))
     }

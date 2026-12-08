@@ -1,7 +1,7 @@
 # ws-net - API Reference
 
 > Complete reference for every public item in `ws-net`, with examples.
-> **Status: beta (0.10.0).** Every item of the 1.0 surface is listed in
+> **Status: beta (0.10.1).** Every item of the 1.0 surface is listed in
 > [The 1.0 API](#the-10-api-design-lock) with the version it landed in,
 > and every one is shipped and documented below. 0.10 simplified the
 > client's response check: `ClientHandshake::verify` and `verify_head`
@@ -29,7 +29,7 @@
   - [Protocol rules and policies](#protocol-rules-and-policies)
 - [`Connection`](#connection)
   - [Constructors](#connection-constructors)
-  - [Input: `feed`, `read_buf`, `commit`, `feed_eof`](#input)
+  - [Input: `feed_all`, `feed`, `read_buf`, `commit`, `feed_eof`](#input)
   - [`Connection::poll`](#connectionpoll)
   - [Sending messages](#sending-messages)
   - [Control frames: `send_ping`, `send_pong`, `close`](#control-frames)
@@ -205,9 +205,8 @@ is complete it returns `Ok(None)`: read more, append, call again. Then it
 validates the request (every rule of [`from_head`](#serverhandshake)),
 applies the same-origin policy ([`AcceptPolicy::new`](#acceptpolicy-and-decision)),
 writes the `101`, builds a server [`Connection`](#connection) with the
-policy's limits, and feeds it the bytes that followed the head. A
-connection takes at most its input buffer (64 KiB) per call, so a large
-leftover is only partly taken: feed `bytes[consumed..]` after polling.
+policy's limits, and gives it every byte that followed the head
+([`feed_all`](#input)).
 
 `accept` rescans the head on each call. An `Acceptor` is the resumable
 form: pass it the same buffer each time, grown at the end, and each byte of
@@ -257,7 +256,7 @@ Every transport adapter is the same loop:
 1. `poll()` the connection.
 2. Act on the [`Event`](#event). On `NeedInput`, read from the socket into
    [`read_buf`](#input) and [`commit`](#input) the count (or
-   [`feed`](#input) bytes you already hold); on a zero-byte read, call
+   [`feed_all`](#input) bytes you already hold); on a zero-byte read, call
    [`feed_eof`](#input).
 3. Write [`output`](#output) to the socket and
    [`advance_output`](#output) by what was written.
@@ -272,7 +271,7 @@ fn turn(conn: &mut Connection, incoming: &mut &[u8], outgoing: &mut Vec<u8>) -> 
         Ok(Event::Text(t)) => { let t = t.to_owned(); conn.send_text(&t)?; true }
         Ok(Event::Binary(b)) => { let b = b.to_vec(); conn.send_binary(&b)?; true }
         Ok(Event::NeedInput) if incoming.is_empty() => { conn.feed_eof(); true }
-        Ok(Event::NeedInput) => { let n = conn.feed(incoming); *incoming = &incoming[n..]; true }
+        Ok(Event::NeedInput) => { conn.feed_all(incoming); *incoming = &[]; true }
         Ok(Event::Closed) => false,
         Ok(_) => true, // pings are answered, closes echoed, automatically
         Err(_) => false, // the Close frame for the failure is in the output
@@ -315,7 +314,9 @@ What the peer sends cannot grow a connection's memory past its budgets, and
 what this end sends is bounded too:
 
 - The input buffer holds at most [`Limits::input_buffer`](#limits) (64 KiB
-  by default); [`feed`](#input) takes what fits.
+  by default); [`feed`](#input) takes what fits. [`feed_all`](#input)
+  takes a whole read and holds what does not fit until it is read: the
+  caller's read size, never the peer, sets that.
 - A frame's payload length is checked against [`Limits::max_frame`](#limits)
   from its header, before any payload is read; a fragmented message's total
   against [`Limits::max_message`](#limits) before each fragment is read.
@@ -472,11 +473,12 @@ assert_eq!(client.output()[1] & 0x80, 0x80); // client frames are masked
 ```
 
 <a id="input"></a>
-### Input: `feed`, `read_buf`, `commit`, `feed_eof`
+### Input: `feed_all`, `feed`, `read_buf`, `commit`, `feed_eof`
 
 | Method | Description |
 |---|---|
-| `feed(&mut self, bytes: &[u8]) -> usize` | Copies as much of `bytes` as fits into the input buffer (at most `Limits::input_buffer` bytes buffered) and returns the count taken. Poll, then feed the rest. `#[must_use]`. |
+| `feed_all(&mut self, bytes: &[u8])` | Takes all of `bytes`. What does not fit the input buffer is held in a buffer grown to fit it, which goes back to `Limits::input_buffer` once read. Poll until `NeedInput` before the next read. After a Close was received or a failure, the bytes are dropped (nothing more is read). The simple way to hand over a read. |
+| `feed(&mut self, bytes: &[u8]) -> usize` | Copies as much of `bytes` as fits into the input buffer (at most `Limits::input_buffer` bytes buffered) and returns the count taken. Poll, then feed the rest: bytes past the count are not taken. For a hard bound on input memory. `#[must_use]`. |
 | `read_buf(&mut self) -> &mut [u8]` | Spare space at the end of the input buffer, to read a socket into without a copy. Never empty while the connection is waiting for input. |
 | `commit(&mut self, n: usize)` | Records that `n` bytes were written into `read_buf` (clamped to its size). |
 | `feed_eof(&mut self)` | Records that the transport closed. Before the closing handshake completed, the next poll reports `UnexpectedEof`. |
@@ -1718,7 +1720,7 @@ is shipped and documented above. Requirement and
 item ids are those of [`../dev/PLAN.md`](../dev/PLAN.md).
 
 **Tier 1** (the common case): `accept`, `Acceptor::new`, `Connection::server`,
-`Connection::client`, `feed`, `poll`, `send_text`, `send_binary`, `send`,
+`Connection::client`, `feed_all`, `poll`, `send_text`, `send_binary`, `send`,
 `close`, `output`, `advance_output`, `feed_eof`, `is_open`,
 `should_close_transport`, `Event`, `Message`, `ClientHandshake::new` +
 `write_request` + `verify_head`, `blocking::accept`, `blocking::connect`,
@@ -1728,6 +1730,7 @@ item ids are those of [`../dev/PLAN.md`](../dev/PLAN.md).
 |---|---|
 | `Connection`: `server`, `client`, `client_with_seed`, `with_limits`, `limits`, `role`, `state`, `feed`, `read_buf`, `commit`, `feed_eof`, `poll`, `send_text`, `send_binary`, `send_text_fragment`, `send_binary_fragment`, `send_ping`, `send_pong`, `close`, `output`, `advance_output` | 0.2 |
 | `Connection::try_client`, `is_open`, `can_send` | 0.3 |
+| `Connection::feed_all` | 0.10.1 |
 | `Connection::with_keepalive(Keepalive)`, `on_time(Millis) -> Result<Tick, WsError>`, `next_deadline() -> Option<Millis>` | 0.4 |
 | `Connection::should_close_transport`, `buffered_output`, `release_memory`, `memory_in_use`, `wipe`, `stats() -> Stats` | 0.4 |
 | `Connection::poll_split() -> Result<(Event, Sender), WsError>`, `Sender` (`send_text`, `send_binary`, `send_ping`, `send_pong`, `close`, `send_prepared`) | 0.4 |

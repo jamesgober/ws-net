@@ -67,6 +67,37 @@ pub fn run(conn: &mut Connection, pieces: &[&[u8]]) -> (Vec<Seen>, Vec<u8>) {
     (seen, out)
 }
 
+/// Hands each piece over whole with `feed_all`, polling until the
+/// connection needs input before the next.
+pub fn run_all(conn: &mut Connection, pieces: &[&[u8]]) -> (Vec<Seen>, Vec<u8>) {
+    let mut seen = Vec::new();
+    let mut out = Vec::new();
+    for piece in pieces {
+        conn.feed_all(piece);
+        loop {
+            let event = match conn.poll() {
+                Ok(Event::Text(t)) => Seen::Text(t.to_string()),
+                Ok(Event::Binary(b)) => Seen::Binary(b.to_vec()),
+                Ok(Event::Ping(p)) => Seen::Ping(p.to_vec()),
+                Ok(Event::Pong(p)) => Seen::Pong(p.to_vec()),
+                Ok(Event::Close(c)) => {
+                    Seen::Close(c.map(|f| (f.code.as_u16(), f.reason.to_string())))
+                }
+                Ok(_) => break,
+                Err(e) => Seen::Error(e),
+            };
+            seen.push(event);
+            let pending = conn.output().to_vec();
+            conn.advance_output(pending.len());
+            out.extend_from_slice(&pending);
+        }
+    }
+    let pending = conn.output().to_vec();
+    conn.advance_output(pending.len());
+    out.extend_from_slice(&pending);
+    (seen, out)
+}
+
 /// The checks shared by both roles.
 pub fn check(make: impl Fn() -> Connection, data: &[u8], select: u8) {
     let limits = limits(select);
@@ -85,6 +116,9 @@ pub fn check(make: impl Fn() -> Connection, data: &[u8], select: u8) {
     let mut split_conn = make();
     let split = run(&mut split_conn, &pieces);
     assert_eq!(whole, split, "split invariance");
+    // `feed_all`, whole and in the same pieces, sees the same.
+    assert_eq!(whole, run_all(&mut make(), &[data]), "feed_all whole");
+    assert_eq!(whole, run_all(&mut make(), &pieces), "feed_all in pieces");
     // The output is whole, valid frames.
     let mut out = &whole.1[..];
     while !out.is_empty() {

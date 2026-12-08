@@ -184,6 +184,21 @@ artifact. One WSL clock step on `frame_header` was replayed and passed.
 | `connection_api` | 1.69 billion | none |
 | `connection_client` | 1.68 billion | none |
 
+### 0.10.1: 2026-12-07 to 2026-12-08
+
+24 hours on the four targets that feed input, which check `feed_all`
+whole and in pieces against `feed`. The other seven do not touch the
+input buffer and are unchanged since their 72-hour run for 0.10.0. The
+run started from empty corpora. No crash, no timeout, no out-of-memory,
+no leak, no artifact. 2.14 billion inputs in all.
+
+| Target | Inputs run | Findings |
+|---|---:|---|
+| `connection_api` | 1.04 billion | none |
+| `connection_client` | 451 million | none |
+| `connection_server` | 396 million | none |
+| `deflate_message` | 252 million | none |
+
 ## Defects fixed
 
 Before 0.7.0 the engine and the handshake were checked again against

@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+---
+
+## [0.10.1] - 2026-12-08
+
 ### Added
 
 - `Connection::feed_all`: takes a whole read, however large. What does
@@ -615,7 +619,8 @@ Initial scaffold and repository bootstrap. No domain logic yet: this release est
 - `.github/workflows/ci.yml` CI matrix; `deny.toml`, `clippy.toml`, `rustfmt.toml`.
 - `dev/DIRECTIVES.md` and `dev/ROADMAP.md` (committed engineering standards + plan).
 
-[Unreleased]: https://github.com/jamesgober/ws-net/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/jamesgober/ws-net/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/jamesgober/ws-net/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/jamesgober/ws-net/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jamesgober/ws-net/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/jamesgober/ws-net/compare/v0.7.0...v0.8.0
